@@ -389,6 +389,7 @@ jobs:
             echo "CONFIG_TARGET_ROOTFS_INITRAMFS=y"
 
             echo "CONFIG_CCACHE=y"
+            echo "CONFIG_CCACHE_DIR=\"${{ github.workspace }}/.ccache\""
 
             # dae 的 Kconfig 依赖 KERNEL_XDP_SOCKETS。上游 zte 目标内核配置里 CONFIG_XDP_SOCKETS=y，
 
