@@ -28,18 +28,24 @@ ZTE ZXHN F7005MV3 专用固件云编译仓库。
 | `zte-iptv-msd` | 上游 `package/zte/` | 自动被上者带入 |
 | `luci-app-prism` | 上游 `package/fxfall/` | 轻量透明路由 + NPU 桥接（`TARGET_zte` 下用 `kmod-npu-tun`） |
 | `luci-app-flowproxy` | 上游 `package/fxfall/` | 流量分流（nftables + ip-full + curl + jsonfilter） |
-| `dae` | 上游 `package/network/services/dae` | eBPF 透明代理引擎（2.1.1，带 DNS 连接池） |
 | `mcfast` | 上游 `package/network/services/mcfast` | tc ingress eBPF 组播快转，配合 omcproxy 使用（无 LuCI 界面） |
+| `luci-app-lumen` | 上游 `package/fxfall/` | 轻量边缘网关（DDNS / ACME 证书 / 反向代理 / 端口转发） |
+| `luci-app-upnp`、`luci-i18n-upnp-zh-cn` | 上游 feeds | UPnP / NAT-PMP（带入 miniupnpd-nftables） |
+| `luci-app-samba4`、`luci-i18n-samba4-zh-cn` | 上游 feeds | Samba 文件共享（带入 samba4-server 及依赖库） |
+| `kmod-fs-exfat`、`exfat-mkfs`、`exfat-fsck` | 上游 feeds | exFAT 读写与格式化/检查工具 |
+| `kmod-fs-vfat`、`kmod-fs-ntfs3`、`kmod-nls-utf8`、`kmod-nls-cp936` | 上游 feeds | FAT32 / NTFS3 与中文文件名 |
+| `iperf3` | 上游 feeds | 吞吐测试工具 |
+| `luci-app-wol`、`luci-i18n-wol-zh-cn` | 上游 feeds | 网络唤醒 |
+| `zerotier`、`luci-app-zerotier`、`luci-i18n-zerotier-zh-cn` | 上游 feeds | ZeroTier 组网 |
 
-说明三处容易误判的地方：
+说明两处容易误判的地方：
 
-- `dae` 上游**源码树内自带**（`package/network/services/dae`，2.1.1），`scripts/feeds install` 会跳过 feeds 里的同名包，所以实际编的是树内版（1.0.0 的 DNS 连接泄漏已修）
 - `mcfast` 也已在上游源码树内，与 `HAN767/immortalwrt` 的版本字节相同，**无需引入第三方代码**
 - **不上 `luci-app-dae`**：它 `select dae-geoip` / `dae-geosite`，而这两个包依赖 feeds 里不存在的 `v2ray-geoip` / `v2ray-geosite`，选中后必然编不过；需要 Web 界面的话得另加 v2ray-geoip 源，超出「只编上游原版」范围
 
 改插件清单请改 `.github/workflows/build.yml` 的 `EXTRA_PACKAGES` 并提交，不要靠临时输入。
 
-体积参考：`dae` 本体约 +12 MB（Go 静态单文件），还依赖 `golang` / `bpf-headers` 编译，首次会多花约 10 分钟；`mcfast` 很小（一个二进制 + 一个 BPF 目标文件，约 100 KB），但同样需要 `bpf-headers`。
+体积参考：`luci-app-samba4`（含 samba4-server 与依赖库）约 +15 MB，`zerotier` 约 +4 MB，其余均 < 1 MB；`mcfast` 很小（一个二进制 + 一个 BPF 目标文件，约 100 KB），但同样需要 `bpf-headers`。
 
 
 ## 用法
