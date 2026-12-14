@@ -1,849 +1,425 @@
 name: Build F7005MV3 Firmware
 
-
-
 # ZTE ZXHN F7005MV3 专用编译流水线
-
 # 上游：fxfall/ZWRT（ImmortalWrt + Linux 7.3，ZX279133，10G XG-PON/10G-EPON）
-
 # 产物：squashfs-sysupgrade.bin / initramfs.itb / SHA256SUMS.txt
-
 # 原则：源码层面只编译上游原版 —— 不应用任何补丁、不覆盖任何软件包、不改任何源文件
-
 #      （构建前有强制校验：工作区必须干净、HEAD 必须等于上游 origin/master）
-
 # 允许的构建选项：设备 profile、INITRAMFS、CCACHE，以及 EXTRA_PACKAGES 固定插件集合
-
 #      （插件全部取自上游或官方 feeds，只写 CONFIG_PACKAGE_*=y，不引入任何第三方源码）
 
-
-
 on:
-
   workflow_dispatch:
-
     inputs:
-
       upstream_ref:
-
         description: "上游 fxfall/ZWRT 的分支或提交 SHA"
-
         type: string
-
         required: true
-
         default: master
-
       release:
-
         description: "构建完成后发布到 Release"
-
         type: boolean
-
         default: true
-
   # ⛔ schedule 已停用（2026-12-04 用户决定）
-
   # 原因：重编改为「看上游到底修没修我们关心的 bug，由人判断后再手动触发」。
-
   #      上游 fxfall/ZWRT 只有 master、无 tag/release、且近期提交量激增 30 倍，
-
   #      无条件定时重编 = 自动吞下滚动 master 的回归风险（#51→#56 就是活例子）。
-
   #      发现可用增量时，盯梢自动化只报告，不自行编译。
-
   # 如需恢复，取消下面两行注释即可：
-
   # schedule:
-
   #   - cron: "0 2 * * 1"
 
-
-
 permissions:
-
   contents: write
 
-
-
 concurrency:
-
   group: f7005mv3-build
-
   cancel-in-progress: false
 
-
-
 env:
-
   DEVICE: zte_f7005mv3
-
   UPSTREAM_REPO: fxfall/ZWRT
-
   # 固定插件集合（全部为上游 package/ 或 feeds 自带包）。改这里需要提交到仓库，才能生效。
-
   #   luci-app-zte-iptv 会自动带上 zte-iptv-omcproxy / zte-iptv-msd，这里显式列出便于校验
-
   #   dae 编上游树内版 package/network/services/dae（2.1.1）；mcfast 编 package/network/services/mcfast
-
   #   故意不上 luci-app-dae：它会 select dae-geoip / dae-geosite，而这两个包依赖 feeds
-
   #   里并不存在的 v2ray-geoip / v2ray-geosite，选中后必然编不过
-
   EXTRA_PACKAGES: "luci-app-zte-iptv zte-iptv-omcproxy zte-iptv-msd luci-app-prism luci-app-flowproxy mcfast luci-app-lumen luci-app-upnp luci-i18n-upnp-zh-cn luci-app-samba4 luci-i18n-samba4-zh-cn kmod-fs-exfat exfat-mkfs exfat-fsck kmod-fs-vfat kmod-fs-ntfs3 kmod-nls-utf8 kmod-nls-cp936 iperf3 luci-app-wol luci-i18n-wol-zh-cn zerotier luci-app-zerotier luci-i18n-zerotier-zh-cn"
-
   # 关键链路包（不写进 .config，靠 target/profile 默认带入，但必须断言在位）。
-
   #   NPU 硬件转发三件套来自 target/linux/zte/zx279133/target.mk 的 DEFAULT_PACKAGES
-
   #   zte-core/npu-qos/sqm-npu-policy 来自 target/linux/zte/image/pon-onus.mk 的 ZTE_ONU_COMMON_PACKAGES
-
   #   kmod-npu-tun 由 luci-app-prism 的 DEPENDS (+TARGET_zte:kmod-npu-tun) 传递带入
-
   #   zx-sec-ctl 提供 BTTL SEC 硬件加密控制台
-
   # 一旦上游改默认包列表，这些会静默消失 ⇒ 这里逐个断言，缺一个直接 fail。
-
   CRITICAL_PACKAGES: "kmod-zte-npu kmod-npu-tun kmod-zte-fnoffload kmod-zte-direct-ge kmod-zte-npu-pon zte-core zx-sec-ctl npu-qos sqm-npu-policy zte-pon-tools luci-app-zte-pon luci-app-zte-sqm"
 
-
-
 jobs:
-
   build:
-
     name: zte_f7005mv3
-
     runs-on: ubuntu-latest
-
     timeout-minutes: 350
-
     env:
-
       UPSTREAM_REF: ${{ inputs.upstream_ref || 'master' }}
-
       CCACHE_DIR: ${{ github.workspace }}/.ccache
-
       CCACHE_MAXSIZE: 5G
-
       CCACHE_COMPRESS: "true"
-
       BUILD_KEY: ${{ secrets.ZWRT_BUILD_KEY }}
-
       BUILD_KEY_PUB: ${{ secrets.ZWRT_BUILD_KEY_PUB }}
-
       GH_TOKEN: ${{ github.token }}
-
     steps:
-
       - name: Free disk space
-
         run: |
-
           df -h /
-
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-
                       /opt/hostedtoolcache/CodeQL /usr/local/share/boost 2>/dev/null || true
-
           sudo docker image prune -af 2>/dev/null || true
-
           df -h /
-
-
 
       - name: Checkout builder
-
         uses: actions/checkout@v4
 
-
-
       - name: Install host build dependencies
-
         run: |
-
           sudo apt-get update -y -o Acquire::Retries=3
-
           sudo apt-get install -y --no-install-recommends \
-
             ack antlr3 asciidoc autoconf automake autopoint binutils bison \
-
             build-essential bzip2 ccache clang cmake cpio curl \
-
             device-tree-compiler ecj fastjar file flex gawk gettext \
-
             gcc-multilib g++-multilib git gnutls-dev gperf haveged help2man \
-
             intltool lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev \
-
             libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev \
-
             libpython3-dev libreadline-dev libssl-dev libtool libyaml-dev libz-dev \
-
             lld llvm lrzsz mkisofs msmtp nano ninja-build p7zip-full patch \
-
             pkgconf python3 python3-docutils python3-pip python3-ply \
-
             python3-pyelftools python3-setuptools qemu-utils re2c rsync \
-
             scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl \
-
             unzip vim wget xmlto xxd zlib1g-dev zstd
-
           ccache --version | head -1
 
-
-
       - name: Clone upstream ZWRT
-
         id: src
-
         run: |
-
           set -euo pipefail
-
           rm -rf openwrt
-
           git init -q openwrt
-
           cd openwrt
-
           git remote add origin "https://github.com/${UPSTREAM_REPO}.git"
-
           git fetch -q --depth 1 origin "${UPSTREAM_REF}"
-
           git checkout -q FETCH_HEAD
-
           echo "commit=$(git rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
-
           echo "upstream ${UPSTREAM_REPO}@${UPSTREAM_REF} -> $(git rev-parse --short=12 HEAD)"
 
-
-
       - name: Verify pristine upstream source
-
         run: |
-
           set -euo pipefail
-
           echo "=== 上游源码纯净性校验 ==="
-
           git -C openwrt log -1 --format='HEAD: %H%n日期: %ci%n标题: %s'
 
-
-
           # 1) 源码树必须干净：不允许任何本地改动（补丁 / 覆盖文件 / 手工修改）
-
           DIRTY=$(git -C openwrt status --porcelain --untracked-files=no)
-
           if [ -n "$DIRTY" ]; then
-
             echo "::error::源码树存在本地改动，违反「只编译上游原版」约束"
-
             echo "$DIRTY"
-
             exit 1
-
           fi
-
-
 
           # 2) 构建仓库自身只允许 .github 与 README，不得夹带补丁或覆盖包
-
           STRAY=$(git -C "$GITHUB_WORKSPACE" ls-tree -r --name-only HEAD | grep -vE '^(README\.md|\.github/)' || true)
-
           if [ -n "$STRAY" ]; then
-
             echo "::error::构建仓库含非流水线文件（疑似补丁 / 覆盖包），已中止："
-
             echo "$STRAY"
-
             exit 1
-
           fi
-
-
 
           # 3) 与上游远端 master 对齐（不一致只告警：仍属原版源码，但非最新）
-
           LOCAL=$(git -C openwrt rev-parse HEAD)
-
           REMOTE=$(git -C openwrt ls-remote origin refs/heads/master 2>/dev/null | cut -f1)
-
           echo "local=$LOCAL"
-
           echo "origin/master=$REMOTE"
-
           if [ -n "$REMOTE" ] && [ "$REMOTE" != "$LOCAL" ]; then
-
             echo "::warning::当前 HEAD 与上游 master 不一致（可能刚有新提交），仍按原版源码编译"
-
           fi
-
-
 
           echo "[OK] 无本地改动、无额外文件，纯上游原版源码"
 
-
-
       - name: Restore ccache
-
         uses: actions/cache@v4
-
         with:
-
           path: ${{ github.workspace }}/.ccache
-
           key: ccache-${{ env.DEVICE }}-${{ github.run_id }}
-
           restore-keys: |
-
             ccache-${{ env.DEVICE }}-
-
             ccache-
 
-
-
       - name: Restore download cache
-
         uses: actions/cache@v4
-
         with:
-
           path: openwrt/dl
-
           key: dl-${{ github.run_id }}
-
           restore-keys: |
-
             dl-
 
-
-
       - name: Update & install feeds
-
         working-directory: openwrt
-
         run: |
-
           set -euo pipefail
-
           ./scripts/feeds update -a
-
           ./scripts/feeds install -a
 
-
-
       - name: Install build signing key (optional)
-
         working-directory: openwrt
-
         if: ${{ env.BUILD_KEY != '' }}
-
         run: |
-
           set -euo pipefail
-
           printf '%s\n' "$BUILD_KEY" > key-build
-
           chmod 600 key-build
-
           if [ -n "$BUILD_KEY_PUB" ]; then
-
             printf '%s\n' "$BUILD_KEY_PUB" > key-build.pub
-
           fi
-
-
 
       - name: Configure F7005MV3
-
         working-directory: openwrt
-
         run: |
-
           set -euo pipefail
-
           if ! grep -rqE "^[[:space:]]*define[[:space:]]+Device/${DEVICE}[[:space:]]*$" target/linux/zte/image; then
-
             echo "::error::上游当前版本不含 ${DEVICE}，可用机型："
-
             grep -rhoE "^[[:space:]]*define[[:space:]]+Device/[A-Za-z0-9_.-]+" target/linux/zte/image \
-
               | sed -E 's|.*Device/||' | sort -u
-
             exit 1
-
           fi
 
-
-
           {
-
             echo "CONFIG_TARGET_zte=y"
-
             echo "CONFIG_TARGET_zte_zx279133=y"
-
             echo "CONFIG_TARGET_zte_zx279133_DEVICE_${DEVICE}=y"
-
             echo "CONFIG_TARGET_ROOTFS_INITRAMFS=y"
-
             echo "CONFIG_CCACHE=y"
             echo "CONFIG_CCACHE_DIR=\"${{ github.workspace }}/.ccache\""
-
             # dae 的 Kconfig 依赖 KERNEL_XDP_SOCKETS。上游 zte 目标内核配置里 CONFIG_XDP_SOCKETS=y，
-
             # 这里显式写一遍，避免 defconfig 把它当成未设置而把 dae 整个丢掉
-
             echo "CONFIG_KERNEL_XDP_SOCKETS=y"
-
             for pkg in $EXTRA_PACKAGES; do
-
               echo "CONFIG_PACKAGE_${pkg}=y"
-
             done
-
           } > .config
 
-
-
           make defconfig
-
           grep -q "^CONFIG_TARGET_zte_zx279133_DEVICE_${DEVICE}=y" .config
 
-
-
           # 逐个确认插件确实被选中：上游改名 / 移除 / 依赖缺失时立即失败，而不是静默少装
-
           MISSING=""
-
           for pkg in $EXTRA_PACKAGES; do
-
             grep -q "^CONFIG_PACKAGE_${pkg}=y" .config || MISSING="${MISSING} ${pkg}"
-
           done
-
           if [ -n "$MISSING" ]; then
-
             echo "::error::以下插件未被选中（上游改名/移除，或依赖不满足）：${MISSING}"
-
             echo "=== 内核 / 工具链开关 ==="
-
             grep -E "^CONFIG_(HAS_BPF_TOOLCHAIN|NEED_BPF_TOOLCHAIN|KERNEL_XDP_SOCKETS|KERNEL_XDP_SOCKETS_DIAG|KERNEL_BPF_EVENTS|KERNEL_DEBUG_INFO_BTF|KERNEL_NET_CLS_BPF|KERNEL_VETH|aarch64|ARCH_64BIT)=" .config || echo "  （无匹配）"
-
             echo "=== .config 中插件的符号状态 ==="
-
             for pkg in $MISSING; do
-
               grep -E "^(# CONFIG_PACKAGE_${pkg} is not set|CONFIG_PACKAGE_${pkg}=)" .config \
-
                 || echo "  ${pkg}: 符号未进入 .config（Kconfig 依赖不满足）"
-
             done
-
             echo "=== Kconfig 定义个数（正常为 1）==="
-
             for pkg in $MISSING; do
-
               printf '  PACKAGE_%s: %s\n' "$pkg" "$(grep -cE "^[[:space:]]*config PACKAGE_${pkg}$" tmp/.config-package.in || true)"
-
             done
-
             echo "=== 插件 Kconfig 依赖块 ==="
-
             for pkg in $MISSING; do
-
               echo "--- ${pkg} ---"
-
               grep -n -A14 "config PACKAGE_${pkg}$" tmp/.config-package.in | head -20 || true
-
             done
-
             echo "=== KERNEL_XDP_SOCKETS 目标符号定义 ==="
-
             grep -n -A4 "config KERNEL_XDP_SOCKETS$" tmp/.config-target.in 2>/dev/null | head -12 \
-
               || echo "  （tmp/.config-target.in 里没有这个符号）"
-
             exit 1
-
           fi
-
           echo "[OK] 固定插件集合全部选中：${EXTRA_PACKAGES}"
 
-
-
           # 关键链路断言：NPU 硬件转发 / SEC 硬件加密 / PON 栈 / Smart SQM
-
           # 这些包由 target.mk 的 DEFAULT_PACKAGES 与 pon-onus.mk 的 ZTE_ONU_COMMON_PACKAGES
-
           # 默认带入，不在 .config 里显式声明。上游若改动默认包列表就会静默丢失，
-
           # 导致「固件能刷但没有硬件转发/没有加密加速」——故此处逐个断言，缺一个直接 fail。
-
           CMISSING=""
-
           for pkg in $CRITICAL_PACKAGES; do
-
             grep -q "^CONFIG_PACKAGE_${pkg}=y" .config || CMISSING="${CMISSING} ${pkg}"
-
           done
-
           if [ -n "$CMISSING" ]; then
-
             echo "::error::关键链路包未被选中（NPU 硬件转发/SEC 加密/PON/Smart SQM 会缺失）：${CMISSING}"
-
             for pkg in $CMISSING; do
-
               grep -E "^(# CONFIG_PACKAGE_${pkg} is not set|CONFIG_PACKAGE_${pkg}=)" .config \
-
                 || echo "  ${pkg}: 符号未进入 .config"
-
             done
-
             echo "=== 上游默认包来源（供人工核对）==="
-
             echo "  target/linux/zte/zx279133/target.mk        -> DEFAULT_PACKAGES"
-
             echo "  target/linux/zte/image/pon-onus.mk         -> ZTE_ONU_COMMON_PACKAGES"
-
             exit 1
-
           fi
-
           echo "[OK] 关键链路包全部在位：${CRITICAL_PACKAGES}"
 
-
-
           # 构建前再校一次：feeds / defconfig 不得改动任何上游跟踪文件
-
           DIRTY=$(git status --porcelain --untracked-files=no)
-
           if [ -n "$DIRTY" ]; then
-
             echo "::error::feeds/defconfig 阶段产生了源码改动，违反「只编译上游原版」约束"
-
             echo "$DIRTY"
-
             exit 1
-
           fi
-
-
 
           echo "=== 关键配置 ==="
-
           grep -E "^CONFIG_(PACKAGE_kmod-zte-npu|PACKAGE_kmod-zte-npu-pon|PACKAGE_kmod-zte-direct-ge|PACKAGE_zte-core|PACKAGE_zte-pon-tools|PACKAGE_npu-qos|PACKAGE_luci-app-zte-pon|PACKAGE_luci-app-zte-iptv|PACKAGE_zte-iptv-|PACKAGE_luci-app-prism|PACKAGE_luci-app-flowproxy|PACKAGE_dae|PACKAGE_luci-app-dae|CCACHE)" .config || true
 
-
-
       - name: Download packages
-
         working-directory: openwrt
-
         run: |
-
           set -o pipefail
-
           make download -j8 2>&1 | tail -n 20 || make download -j1 2>&1 | tail -n 20
 
-
-
       - name: Build firmware
-
         working-directory: openwrt
-
         run: |
-
           set -o pipefail
-
           if make -j"$(nproc)" 2>&1 | tee build.log; then
-
             echo "编译成功"
-
           else
-
             echo "::error::并行编译失败，单线程重跑以取得完整错误上下文"
-
             make -j1 V=s 2>&1 | tail -n 300
-
             exit 1
-
           fi
-
           find bin/targets/zte/zx279133 -type f \( -name '*.bin' -o -name '*.itb' \) -exec ls -lh {} \;
 
-
-
       - name: Verify package manifest in built firmware
-
         run: |
-
           set -euo pipefail
-
           # 从刚编出的固件里读 apk world（即最终固件实际装了什么包），
-
           # 与「期望清单」比对：少任何一个关键包都直接 fail，避免刷机后才发现少了 NPU/加密/PON。
-
           #
-
           # 🔴 12-04 修正（run#2 在此步失败）：root.squashfs 是「中间产物」，位于 build_dir/，
-
           # 并不在 bin/targets/ 下 —— 该目录里只有最终产物：
-
           #   *-squashfs-sysupgrade.bin  与  *-initramfs.itb
-
           # sysupgrade.bin 是 tar 包，其 root 成员即 squashfs rootfs ⇒ 从它里面取 world。
-
           # （该链路已在 PVE 上用旧固件实测：tar -xOf → unsquashfs -cat etc/apk/world ⇒ 260 条）
-
           BIN_DIR=openwrt/bin/targets/zte/zx279133
-
           SYSUP=$(ls "$BIN_DIR"/*squashfs-sysupgrade.bin 2>/dev/null | head -1 || true)
-
           if [ -z "$SYSUP" ]; then
-
             echo "::error::未找到 squashfs-sysupgrade.bin（目录 $BIN_DIR 下无产物）"
-
             ls -lh "$BIN_DIR" 2>/dev/null || true
-
             exit 1
-
           fi
-
           echo "固件产物: $SYSUP"
-
           MEMBER=$(tar tf "$SYSUP" 2>/dev/null | grep -E '(^|/)root$' | head -1 || true)
-
           if [ -z "$MEMBER" ]; then
-
             echo "::error::sysupgrade.bin 内找不到 root 成员，实际成员："
-
             tar tf "$SYSUP" 2>/dev/null | head -20
-
             exit 1
-
           fi
-
           echo "rootfs 成员: $MEMBER"
-
           rm -f /tmp/root.squashfs
-
           tar -xOf "$SYSUP" "$MEMBER" > /tmp/root.squashfs
-
           unsquashfs -cat /tmp/root.squashfs etc/apk/world 2>/dev/null > /tmp/world.raw || true
-
           # 兜底：若 tar 解出的不是 squashfs（极少见），退回 build_dir 里的中间产物
-
           if [ ! -s /tmp/world.raw ]; then
-
             RQ=$(find openwrt/build_dir -name 'root.squashfs' 2>/dev/null | head -1 || true)
-
             if [ -n "$RQ" ]; then
-
               echo "回退到 build_dir: $RQ"
-
               unsquashfs -cat "$RQ" etc/apk/world 2>/dev/null > /tmp/world.raw || true
-
             fi
-
           fi
-
           sed 's/=.*//' /tmp/world.raw 2>/dev/null | sed '/^$/d' | sort -u > /tmp/world.txt || true
-
           if [ ! -s /tmp/world.txt ]; then
-
             echo "::error::无法读取固件内 etc/apk/world"
-
             exit 1
-
           fi
-
           echo "固件包总数: $(wc -l < /tmp/world.txt)"
-
           MISS=""
-
           for pkg in $EXTRA_PACKAGES $CRITICAL_PACKAGES; do
-
             grep -qx "$pkg" /tmp/world.txt || MISS="${MISS} ${pkg}"
-
           done
-
           if [ -n "$MISS" ]; then
-
             echo "::error::固件内缺少期望包：${MISS}"
-
             echo "=== 固件实际包清单（全部）==="
-
             cat /tmp/world.txt
-
             exit 1
-
           fi
-
           echo "[OK] 固件内关键包全部在位"
-
           {
-
             echo ""
-
             echo "### 固件实际包清单"
-
             echo ""
-
             echo '```'
-
             cat /tmp/world.txt
-
             echo '```'
-
           } >> "$GITHUB_STEP_SUMMARY"
-
-
 
       - name: Collect artifacts & tag name
-
         id: pack
-
         run: |
-
           set -euo pipefail
-
           SRC=openwrt/bin/targets/zte/zx279133
-
           OUT=out
-
           rm -rf "$OUT"
-
           mkdir -p "$OUT"
-
           cp -a "$SRC" "$OUT/"
-
           rm -rf "$OUT/zx279133/packages" "$OUT"/zx279133/*/packages 2>/dev/null || true
-
           ( cd "$OUT" && find . -type f \( -name '*.bin' -o -name '*.itb' \) -print0 \
-
               | sort -z | xargs -0 -r sha256sum > SHA256SUMS.txt )
-
           cat "$OUT/SHA256SUMS.txt"
 
-
-
           STAMP=$(date -u +%Y%m%d-%H%M)
-
           echo "stamp=${STAMP}" >> "$GITHUB_OUTPUT"
-
           echo "tag=f7005mv3-${STAMP}" >> "$GITHUB_OUTPUT"
 
-
-
           {
-
             echo "### F7005MV3 @ ${{ steps.src.outputs.commit }}"
-
             echo ""
-
             echo '```'
-
             cat "$OUT/SHA256SUMS.txt"
-
             echo '```'
-
           } >> "$GITHUB_STEP_SUMMARY"
 
-
-
       - name: Upload artifact
-
         uses: actions/upload-artifact@v4
-
         with:
-
           name: f7005mv3-${{ steps.pack.outputs.stamp }}
-
           path: out/
-
           if-no-files-found: error
-
           retention-days: 14
 
-
-
       - name: Publish to GitHub Release
-
         if: ${{ inputs.release || github.event_name == 'schedule' }}
-
         run: |
-
           set -euo pipefail
-
           TAG="${{ steps.pack.outputs.tag }}"
-
           REL=rel
-
           rm -rf "$REL"
-
           mkdir -p "$REL"
 
-
-
           while IFS= read -r -d '' f; do
-
             b=$(basename "$f")
-
             case "$b" in
-
               "${DEVICE}"*) cp "$f" "$REL/$b" ;;
-
               *) cp "$f" "$REL/${DEVICE}_${b}" ;;
-
             esac
-
           done < <(find out -type f \( -name '*.bin' -o -name '*.itb' \) -print0)
-
           cp out/SHA256SUMS.txt "$REL/${DEVICE}_SHA256SUMS.txt"
 
-
-
           NOTES="机型：ZTE ZXHN F7005MV3（10G XG-PON / 10G-EPON）
-
           上游：${UPSTREAM_REPO}@${UPSTREAM_REF}（${{ steps.src.outputs.commit }}）—— 原版源码，未应用任何补丁
-
           插件：luci-app-zte-iptv（含 zte-iptv-omcproxy / zte-iptv-msd）、luci-app-prism、luci-app-flowproxy、dae 2.1.1、mcfast —— 均为上游自带包，仅做配置选择，源码未改动
-
           NPU/加密/PON（默认包，已断言在位）：kmod-zte-npu、kmod-npu-tun、kmod-zte-fnoffload、kmod-zte-direct-ge、kmod-zte-npu-pon、zte-core、zx-sec-ctl、npu-qos、sqm-npu-policy、zte-pon-tools、luci-app-zte-pon、luci-app-zte-sqm
-
           构建：云端编译，运行 [${{ github.run_id }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
-
           刷机：日常用 squashfs-sysupgrade.bin；砖机用 initramfs.itb 走 RAM 启动"
 
-
-
           gh release view "$TAG" >/dev/null 2>&1 \
-
             || gh release create "$TAG" --title "F7005MV3 ${{ steps.pack.outputs.stamp }}" --notes "$NOTES" >/dev/null 2>&1 \
-
             || true
-
           gh release upload "$TAG" "$REL"/* --clobber
-
           echo "已上传：$REL"
 
-
-
       - name: Build log on failure
-
         if: failure()
-
         working-directory: openwrt
-
         run: |
-
           echo "=== 最后 200 行 ==="
-
           tail -n 200 build.log 2>/dev/null || echo "无 build.log"
-
           echo "=== 错误摘要 ==="
-
           grep -nE "Error [0-9]+|error:|make.*Error" build.log 2>/dev/null | tail -n 40 || true
-
