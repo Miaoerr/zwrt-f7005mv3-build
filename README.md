@@ -37,6 +37,7 @@ ZTE ZXHN F7005MV3 专用固件云编译仓库。
 | `iperf3` | 上游 feeds | 吞吐测试工具 |
 | `luci-app-wol`、`luci-i18n-wol-zh-cn` | 上游 feeds | 网络唤醒 |
 | `zerotier`、`luci-app-zerotier`、`luci-i18n-zerotier-zh-cn` | 上游 feeds | ZeroTier 组网 |
+| `shadow-useradd` | 上游 feeds | 提供 `useradd`，用于创建 Samba 用户认证所需的系统账户（依赖 shadow-common 自动带入） |
 
 说明两处容易误判的地方：
 
