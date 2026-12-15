@@ -44,7 +44,7 @@ env:
   #   dae 编上游树内版 package/network/services/dae（2.1.1）；mcfast 编 package/network/services/mcfast
   #   故意不上 luci-app-dae：它会 select dae-geoip / dae-geosite，而这两个包依赖 feeds
   #   里并不存在的 v2ray-geoip / v2ray-geosite，选中后必然编不过
-  EXTRA_PACKAGES: "luci-app-zte-iptv zte-iptv-omcproxy zte-iptv-msd luci-app-prism luci-app-flowproxy mcfast luci-app-lumen luci-app-upnp luci-i18n-upnp-zh-cn luci-app-samba4 luci-i18n-samba4-zh-cn kmod-fs-exfat exfat-mkfs exfat-fsck kmod-fs-vfat kmod-fs-ntfs3 kmod-nls-utf8 kmod-nls-cp936 iperf3 luci-app-wol luci-i18n-wol-zh-cn zerotier luci-app-zerotier luci-i18n-zerotier-zh-cn shadow-useradd tailscale luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn tcpdump"
+  EXTRA_PACKAGES: "luci-app-zte-iptv zte-iptv-omcproxy zte-iptv-msd luci-app-prism luci-app-flowproxy mcfast luci-app-lumen luci-app-upnp luci-i18n-upnp-zh-cn luci-app-samba4 luci-i18n-samba4-zh-cn kmod-fs-exfat exfat-mkfs exfat-fsck kmod-fs-vfat kmod-fs-ntfs3 kmod-nls-utf8 kmod-nls-cp936 iperf3 luci-app-wol luci-i18n-wol-zh-cn zerotier luci-app-zerotier luci-i18n-zerotier-zh-cn tailscale luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn tcpdump"
   # 关键链路包（不写进 .config，靠 target/profile 默认带入，但必须断言在位）。
   #   NPU 硬件转发三件套来自 target/linux/zte/zx279133/target.mk 的 DEFAULT_PACKAGES
   #   zte-core/npu-qos/sqm-npu-policy 来自 target/linux/zte/image/pon-onus.mk 的 ZTE_ONU_COMMON_PACKAGES
