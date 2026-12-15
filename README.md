@@ -39,6 +39,7 @@ ZTE ZXHN F7005MV3 专用固件云编译仓库。
 | `zerotier`、`luci-app-zerotier`、`luci-i18n-zerotier-zh-cn` | 上游 feeds | ZeroTier 组网 |
 | `tailscale`、`luci-app-tailscale-community`、`luci-i18n-tailscale-community-zh-cn` | 上游 feeds | Tailscale 组网（WireGuard；需登录与 WAN） |
 | `tcpdump` | 上游 feeds | 抓包诊断工具 |
+| `shadow-utils`、`shadow-useradd` | 上游 feeds | 提供 `useradd`（子包须连同父项 shadow-utils 选择，并关闭 `shadow-all`） |
 
 说明两处容易误判的地方：
 
