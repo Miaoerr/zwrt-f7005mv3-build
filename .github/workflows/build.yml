@@ -44,7 +44,7 @@ env:
   #   dae 编上游树内版 package/network/services/dae（2.1.1）；mcfast 编 package/network/services/mcfast
   #   故意不上 luci-app-dae：它会 select dae-geoip / dae-geosite，而这两个包依赖 feeds
   #   里并不存在的 v2ray-geoip / v2ray-geosite，选中后必然编不过
-  EXTRA_PACKAGES: "luci-app-zte-iptv zte-iptv-omcproxy zte-iptv-msd luci-app-prism luci-app-flowproxy mcfast luci-app-lumen luci-app-upnp luci-i18n-upnp-zh-cn luci-app-samba4 luci-i18n-samba4-zh-cn kmod-fs-exfat exfat-mkfs exfat-fsck kmod-fs-vfat kmod-fs-ntfs3 kmod-nls-utf8 kmod-nls-cp936 iperf3 luci-app-wol luci-i18n-wol-zh-cn zerotier luci-app-zerotier luci-i18n-zerotier-zh-cn tailscale luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn tcpdump"
+  EXTRA_PACKAGES: "luci-app-zte-iptv zte-iptv-omcproxy zte-iptv-msd luci-app-prism luci-app-flowproxy mcfast luci-app-lumen luci-app-upnp luci-i18n-upnp-zh-cn luci-app-samba4 luci-i18n-samba4-zh-cn kmod-fs-exfat exfat-mkfs exfat-fsck kmod-fs-vfat kmod-fs-ntfs3 kmod-nls-utf8 kmod-nls-cp936 iperf3 luci-app-wol luci-i18n-wol-zh-cn zerotier luci-app-zerotier luci-i18n-zerotier-zh-cn tailscale luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn tcpdump shadow-utils shadow-useradd"
   # 关键链路包（不写进 .config，靠 target/profile 默认带入，但必须断言在位）。
   #   NPU 硬件转发三件套来自 target/linux/zte/zx279133/target.mk 的 DEFAULT_PACKAGES
   #   zte-core/npu-qos/sqm-npu-policy 来自 target/linux/zte/image/pon-onus.mk 的 ZTE_ONU_COMMON_PACKAGES
@@ -201,12 +201,15 @@ jobs:
             # dae 的 Kconfig 依赖 KERNEL_XDP_SOCKETS。上游 zte 目标内核配置里 CONFIG_XDP_SOCKETS=y，
             # 这里显式写一遍，避免 defconfig 把它当成未设置而把 dae 整个丢掉
             echo "CONFIG_KERNEL_XDP_SOCKETS=y"
+            echo "# CONFIG_shadow-all is not set"
             for pkg in $EXTRA_PACKAGES; do
               echo "CONFIG_PACKAGE_${pkg}=y"
             done
           } > .config
 
           make defconfig
+          echo "=== shadow symbols ==="
+          grep -E "^(CONFIG_PACKAGE_shadow-|# CONFIG_shadow-all|CONFIG_shadow-all)" .config || true
           grep -q "^CONFIG_TARGET_zte_zx279133_DEVICE_${DEVICE}=y" .config
 
           # 逐个确认插件确实被选中：上游改名 / 移除 / 依赖缺失时立即失败，而不是静默少装
