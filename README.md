@@ -38,6 +38,9 @@ ZTE ZXHN F7005MV3 专用固件云编译仓库。
 | `luci-app-wol`、`luci-i18n-wol-zh-cn` | 上游 feeds | 网络唤醒 |
 | `zerotier`、`luci-app-zerotier`、`luci-i18n-zerotier-zh-cn` | 上游 feeds | ZeroTier 组网 |
 | `shadow-useradd` | 上游 feeds | 提供 `useradd`，用于创建 Samba 用户认证所需的系统账户（依赖 shadow-common 自动带入） |
+| `tailscale`、`luci-app-tailscale-community`、`luci-i18n-tailscale-community-zh-cn` | 上游 feeds | Tailscale 组网（WireGuard；需登录与 WAN） |
+| `ethtool` | 上游 feeds | 网口速率/双工诊断工具 |
+| `tcpdump` | 上游 feeds | 抓包诊断工具 |
 
 说明两处容易误判的地方：
 
