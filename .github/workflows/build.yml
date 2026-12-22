@@ -20,14 +20,12 @@ on:
         description: "构建完成后发布到 Release"
         type: boolean
         default: true
-  # ⛔ schedule 已停用（2026-12-04 用户决定）
-  # 原因：重编改为「看上游到底修没修我们关心的 bug，由人判断后再手动触发」。
-  #      上游 fxfall/ZWRT 只有 master、无 tag/release、且近期提交量激增 30 倍，
-  #      无条件定时重编 = 自动吞下滚动 master 的回归风险（#51→#56 就是活例子）。
-  #      发现可用增量时，盯梢自动化只报告，不自行编译。
-  # 如需恢复，取消下面两行注释即可：
-  # schedule:
-  #   - cron: "0 2 * * 1"
+  # 2026-12-23 启用：每日 03:00 CST（19:00 UTC）检查上游 next 并条件门控（scripts/gate_zwrt.py）
+  # 关键路径（PON / 2.5G PHY / DHCP / 冷启动 / panic）相关提交立即编；
+  # 否则需距上次构建 ≥3 天且 ≥5 条相关提交；兜底 ≥7 天；无关提交不构建。
+  # 手动 workflow_dispatch 保持原语义（按输入的 upstream_ref 立即编）。
+  schedule:
+    - cron: "0 19 * * *"
 
 permissions:
   contents: write
@@ -54,12 +52,30 @@ env:
   CRITICAL_PACKAGES: "kmod-zte-npu kmod-npu-tun kmod-zte-fnoffload kmod-zte-direct-ge kmod-zte-npu-pon zte-core zx-sec-ctl npu-qos sqm-npu-policy zte-pon-tools luci-app-zte-pon luci-app-zte-sqm"
 
 jobs:
+  gate:
+    name: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      should: ${{ steps.decide.outputs.should }}
+      upstream_ref: ${{ steps.decide.outputs.upstream_ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Decide whether to build
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_UPSTREAM_REF: ${{ inputs.upstream_ref }}
+        run: python3 scripts/gate_zwrt.py
+
   build:
+    needs: gate
+    if: needs.gate.outputs.should == 'true'
     name: zte_f7005mv3
     runs-on: ubuntu-latest
     timeout-minutes: 350
     env:
-      UPSTREAM_REF: ${{ inputs.upstream_ref || 'master' }}
+      UPSTREAM_REF: ${{ needs.gate.outputs.upstream_ref }}
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 5G
       CCACHE_COMPRESS: "true"
@@ -107,6 +123,7 @@ jobs:
           git fetch -q --depth 1 origin "${UPSTREAM_REF}"
           git checkout -q FETCH_HEAD
           echo "commit=$(git rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
+          echo "commit_full=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "upstream ${UPSTREAM_REPO}@${UPSTREAM_REF} -> $(git rev-parse --short=12 HEAD)"
 
       - name: Verify pristine upstream source
@@ -123,8 +140,8 @@ jobs:
             exit 1
           fi
 
-          # 2) 构建仓库自身只允许 .github 与 README，不得夹带补丁或覆盖包
-          STRAY=$(git -C "$GITHUB_WORKSPACE" ls-tree -r --name-only HEAD | grep -vE '^(README\.md|\.github/)' || true)
+          # 2) 构建仓库自身只允许 .github、README 与门控脚本，不得夹带补丁或覆盖包
+          STRAY=$(git -C "$GITHUB_WORKSPACE" ls-tree -r --name-only HEAD | grep -vE '^(README\.md|\.github/|scripts/gate_zwrt\.py$)' || true)
           if [ -n "$STRAY" ]; then
             echo "::error::构建仓库含非流水线文件（疑似补丁 / 覆盖包），已中止："
             echo "$STRAY"
@@ -410,6 +427,7 @@ jobs:
 
           NOTES="机型：ZTE ZXHN F7005MV3（10G XG-PON / 10G-EPON）
           上游：${UPSTREAM_REPO}@${UPSTREAM_REF}（${{ steps.src.outputs.commit }}）—— 原版源码，未应用任何补丁
+          upstream_sha=${{ steps.src.outputs.commit_full }}
           插件：luci-app-zte-iptv（含 zte-iptv-omcproxy / zte-iptv-msd）、luci-app-prism、luci-app-flowproxy、dae 2.1.1、mcfast —— 均为上游自带包，仅做配置选择，源码未改动
           NPU/加密/PON（默认包，已断言在位）：kmod-zte-npu、kmod-npu-tun、kmod-zte-fnoffload、kmod-zte-direct-ge、kmod-zte-npu-pon、zte-core、zx-sec-ctl、npu-qos、sqm-npu-policy、zte-pon-tools、luci-app-zte-pon、luci-app-zte-sqm
           构建：云端编译，运行 [${{ github.run_id }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})

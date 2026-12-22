@@ -8,10 +8,10 @@ ZTE ZXHN F7005MV3 专用固件云编译仓库。
 本仓库**源码层面只编译上游原版**，不做任何补丁修改：
 
 - 不应用任何 patch，不覆盖任何软件包，不改任何上游源文件
-- 本仓库只包含 `.github/`（流水线）和 `README.md`，不存放源码副本
+- 本仓库只包含 `.github/`（流水线）、`README.md` 和 `scripts/gate_zwrt.py`（定时门控脚本），不存放源码副本
 - 每次构建前强制校验，任一项不过直接失败：
   1. 源码树 `git status` 必须干净（无本地改动）
-  2. 构建仓库 `git ls-tree` 中不得出现 `.github/`、`README.md` 以外的文件
+  2. 构建仓库 `git ls-tree` 中不得出现 `.github/`、`README.md`、`scripts/gate_zwrt.py` 以外的文件
   3. `feeds update` / `defconfig` 之后再校验一次，确认上游跟踪文件未被改动
 - 与上游 `origin/master` 不一致时只告警，仍按原版源码编译（不会引入改动）
 
@@ -60,7 +60,12 @@ ZTE ZXHN F7005MV3 专用固件云编译仓库。
 | `upstream_ref` | 上游分支或提交 SHA，默认 `master` |
 | `release` | 是否发 Release（默认勾选，tag 形如 `f7005mv3-20261203-0305`） |
 
-每周一 10:00（北京时间）也会自动跟一次上游并发布。
+每日 03:00（北京时间）会先由门控脚本 `scripts/gate_zwrt.py` 判断，再决定是否自动构建并发布：
+
+- 只跟随上游 `next` 分支；无相关新提交 → 跳过
+- 有 **关键路径** 提交（PON / 2.5G PHY / DHCP / 冷启动 / panic 等关键词）→ 立即构建
+- 否则：距上次构建 **≥3 天且 ≥5 条相关提交** → 构建；距上次 **≥7 天** → 兜底构建
+- 手动 `workflow_dispatch` 仍按输入立即构建，不受门控限制
 
 ## 产物
 
